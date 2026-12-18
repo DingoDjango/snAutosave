@@ -217,71 +217,91 @@ namespace SubnauticaAutosave
             }
         }
 
-        // Renames the existing slot dir to the next free backup name, then pre-seeds a fresh slot.
+        // Pre-seeds a fresh slot in staging before renaming the existing slot dir to the next free backup name.
         // Returns this cycle's backupPath (null = abort, or no backup created on a fresh slot).
         private string PrepareAutosaveSlot(string autosaveSlotName, out bool abort)
         {
             abort = false;
-
-            string slotPath = Path.Combine(this.SavedGamesDirPath, autosaveSlotName);
-            string tempPath = SaveLoadManager.GetTemporarySavePath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string stagingPath = null;
 
             try
             {
-                if (!Directory.Exists(slotPath))
-                {
-                    // fresh slot: pre-seed from temp, no backup this cycle
-                    this.PreSeedTemporarySaveToSlot(tempPath, slotPath);
+                string saveRoot = this.SavedGamesDirPath;
+                string slotPath = Path.Combine(saveRoot, autosaveSlotName);
 
-                    return null;
+                // Fresh slot: pre-seed from temp, no backup this cycle.
+                string backupPath = null;
+
+                if (Directory.Exists(slotPath))
+                {
+                    string newestBackup = this.FindNewestBackup(slotPath);
+                    if (newestBackup != null && GameInfoIdentical(Path.Combine(slotPath, "gameinfo.json"), Path.Combine(newestBackup, "gameinfo.json")))
+                    {
+                        return this.AbortSlotPreparation($"{autosaveSlotName} matches newest backup {newestBackup}. Backups kept.", out abort);
+                    }
+
+                    backupPath = this.NextFreeBackup(slotPath);
+                    if (backupPath == null)
+                    {
+                        return this.AbortSlotPreparation($"No free backup name for {autosaveSlotName} (10 max). Backups kept.", out abort);
+                    }
                 }
 
-                string newestBackup = this.FindNewestBackup(slotPath);
-
-                if (newestBackup != null && GameInfoIdentical(Path.Combine(slotPath, "gameinfo.json"), Path.Combine(newestBackup, "gameinfo.json")))
+                string tempPath = SaveLoadManager.GetTemporarySavePath();
+                if (!Directory.Exists(tempPath))
                 {
-                    ModPlugin.Instance.LogWarning($"{autosaveSlotName} matches newest backup {newestBackup}. Aborting autosave, backups kept.");
-
-                    this.ShowAutosaveWarningError();
-
-                    abort = true;
-
-                    return null;
+                    return this.AbortSlotPreparation($"Temporary save folder does not exist: {tempPath}", out abort);
                 }
 
-                string backupPath = this.NextFreeBackup(slotPath);
+                // Keep partial copies out of the live slot and vanilla's top-level slot scan.
+                stagingPath = Path.Combine(saveRoot, ".autosave-staging", Guid.NewGuid().ToString("N"));
+                this.PreSeedTemporarySaveToSlot(tempPath, stagingPath);
 
-                if (backupPath == null)
+                if (backupPath != null)
                 {
-                    ModPlugin.Instance.LogWarning($"No free backup name for {autosaveSlotName} (10 max). Aborting autosave, backups kept.");
-
-                    this.ShowAutosaveWarningError();
-
-                    abort = true;
-
-                    return null;
+                    Directory.Move(slotPath, backupPath);
                 }
 
-                Directory.Move(slotPath, backupPath);
+                try
+                {
+                    Directory.Move(stagingPath, slotPath);
+                }
+                catch
+                {
+                    if (backupPath != null)
+                    {
+                        try
+                        {
+                            Directory.Move(backupPath, slotPath);
+                        }
+                        catch (Exception restoreError)
+                        {
+                            ModPlugin.Instance.LogError($"Could not restore {slotPath}. Backup kept at {backupPath}: {restoreError}");
+                        }
+                    }
 
-#if DEBUG
-                ModPlugin.Instance.LogMessage($"Renamed {slotPath} to {backupPath}.");
-#endif
-
-                this.PreSeedTemporarySaveToSlot(tempPath, slotPath);
+                    throw;
+                }
 
                 return backupPath;
             }
             catch (Exception ex)
             {
-                ModPlugin.Instance.LogError($"PrepareAutosaveSlot failed for {slotPath}: {ex}");
+                if (stagingPath != null && Directory.Exists(stagingPath))
+                {
+                    this.DeleteBackupAsync(stagingPath);
+                }
 
-                this.ShowAutosaveWarningError();
-
-                abort = true;
-
-                return null;
+                return this.AbortSlotPreparation($"PrepareAutosaveSlot failed for {autosaveSlotName}: {ex}", out abort);
             }
+        }
+
+        private string AbortSlotPreparation(string errorMessage, out bool abort)
+        {
+            abort = true;
+            ModPlugin.Instance.LogError(errorMessage);
+            this.ShowAutosaveWarningError();
+            return null;
         }
 
         // Highest-numbered existing backup: -old, -old(1) ... -old(9). Returns null if none.
@@ -357,39 +377,16 @@ namespace SubnauticaAutosave
         // Recursive copy of ALL temp files into the slot dir (rows, screenshots, Map, anything).
         private void PreSeedTemporarySaveToSlot(string tempPath, string slotPath)
         {
-            if (!Directory.Exists(tempPath))
-            {
-                ModPlugin.Instance.LogError($"Pre-seed - temporary save folder does not exist: {tempPath}");
-
-                return;
-            }
-
+            tempPath = tempPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             Directory.CreateDirectory(slotPath);
-
-            int copiedFiles = 0;
 
             foreach (string tempFile in Directory.GetFiles(tempPath, "*", SearchOption.AllDirectories))
             {
-                try
-                {
-                    string relativePath = tempFile.Substring(tempPath.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                    string destinationPath = Path.Combine(slotPath, relativePath);
-
-                    Directory.CreateDirectory(Path.GetDirectoryName(destinationPath));
-
-                    File.Copy(tempFile, destinationPath, true);
-
-                    copiedFiles++;
-                }
-                catch (Exception ex)
-                {
-                    ModPlugin.Instance.LogError($"Failed to copy {tempFile}: {ex}");
-                }
+                string relativePath = tempFile.Substring(tempPath.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string destinationPath = Path.Combine(slotPath, relativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(destinationPath));
+                File.Copy(tempFile, destinationPath);
             }
-
-#if DEBUG
-            ModPlugin.Instance.LogMessage($"Pre-seeded {copiedFiles} files from {tempPath} to {slotPath}.");
-#endif
         }
 
         // Background delete of THIS cycle's backup only, off the main thread. Older backups never touched.
