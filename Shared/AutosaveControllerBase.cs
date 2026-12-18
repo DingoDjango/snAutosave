@@ -20,6 +20,8 @@ namespace SubnauticaAutosave
 
         private static readonly FieldInfo SavePathField = AccessTools.Field(typeof(UserStoragePC), "savePath");
 
+        private static readonly FieldInfo LastSaveTimeField = AccessTools.Field(typeof(SaveLoadManager), "lastSaveTime");
+
         private static readonly FieldInfo BuilderToolIsConstructingField = AccessTools.Field(typeof(BuilderTool), "isConstructing");
 
         private static readonly MethodInfo GetAllowSavingMethod = AccessTools.Method(typeof(IngameMenu), "GetAllowSaving");
@@ -128,11 +130,19 @@ namespace SubnauticaAutosave
             ModPlugin.Instance.LogMessage($"AutosaveCoroutine beginning at {Time.time}.");
 #endif
 
-            this.isSaving = true;
+            SaveLoadManager saveLoadManager = SaveLoadManager.main;
+            bool useSeparateSlot = !ModPlugin.options.HardcoreMode;
+            if (useSeparateSlot && LastSaveTimeField == null)
+            {
+                ModPlugin.Instance.LogError("Autosave cannot switch slots: SaveLoadManager.lastSaveTime was not found.");
+                this.ShowAutosaveWarningError();
+                yield break;
+            }
 
             this.SetMainSlotIfAutosave();
-
-            string mainSaveSlot = SaveLoadManager.main.GetCurrentSlot();
+            string mainSaveSlot = saveLoadManager.GetCurrentSlot();
+            DateTime mainSlotCutoff = useSeparateSlot ? (DateTime)LastSaveTimeField.GetValue(saveLoadManager) : default;
+            this.isSaving = true;
 
             string backupPath = null;
             bool abort = false;
@@ -146,7 +156,7 @@ namespace SubnauticaAutosave
             {
                 lastSaveResult = null;
 
-                if (!ModPlugin.options.HardcoreMode)
+                if (useSeparateSlot)
                 {
                     string autosaveSlotName = mainSaveSlot + this.SlotSuffixFormatted(this.RotateAutosaveSlotNumber());
 
@@ -190,13 +200,22 @@ namespace SubnauticaAutosave
             finally
             {
                 // always restore slot + unpause + reset state
-                this.SetSlot(mainSaveSlot);
+                try
+                {
+                    if (useSeparateSlot)
+                    {
+                        this.SetSlot(mainSaveSlot);
+                        // The autosave committed to a different slot, not the main slot.
+                        LastSaveTimeField.SetValue(saveLoadManager, mainSlotCutoff);
+                    }
+                }
+                finally
+                {
+                    FreezeTime.End(FreezeTime.Id.None);
 
-                FreezeTime.End(FreezeTime.Id.None);
-
-                this.warningTriggered = false;
-
-                this.isSaving = false;
+                    this.warningTriggered = false;
+                    this.isSaving = false;
+                }
             }
 
             bool saveFailed = failure != null || (lastSaveResult != null && !lastSaveResult.success);
