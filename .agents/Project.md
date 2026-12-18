@@ -1,6 +1,8 @@
 # General
 - NEVER modify core `.md` in `.agents` folder unless user explicitly asks
 - User instructions always override `.agents`
+- Use vanilla/library methods in priority if found
+- NEVER make edits to game/library sources
 
 # Build
 - Build command: `dotnet build` with `--no-restore` (avoid NuGet)
@@ -9,33 +11,21 @@
 - Build project `.csproj` not `.sln`
 
 # Game
-- Subnautica source: `SN_Source\Subnautica_Assembly\Assembly-CSharp`
+- Subnautica source: `%userprofile%\Documents\GitHub\Subnautica\SN_Source\Subnautica_Assembly\Assembly-CSharp`
 - Subnautica game: `C:\Program Files (x86)\Steam\steamapps\common\Subnautica`
-- BZ Source: `SN_Source\SubnauticaBZ_Assembly\Assembly-CSharp`
+- BZ Source: `%userprofile%\Documents\GitHub\Subnautica\SN_Source\SubnauticaBZ_Assembly\Assembly-CSharp`
 - BZ game: `C:\Games\Below Zero`
-- NEVER make edits to game source
 
 # Libraries
-- Nautilus source: `Nautilus\Nautilus`
-- Use Nautilus methods in priority if exist
-- NEVER make edits to library source
+- Nautilus source: `%userprofile%\Documents\GitHub\Subnautica\Nautilus*`
 
 # Localization
-- Nautilus has no lookup API, handled by mod
-- `Translation.cs` caches, wraps calls to vanilla/Nautilus
-- Missing key in non-English json fallback to `English.json`
+- Nautilus has no lookup API
+- Mod `Translation.cs` caches, wraps calls to vanilla/Nautilus
+- Missing key non-English fallback to `English.json`
 - User-facing strings: `Shared\Localization\*.json` (filenames match `C:\Program Files (x86)\Steam\steamapps\common\Subnautica\Subnautica_Data\StreamingAssets\SNUnmanagedData\LanguageFiles`)
-- `LanguageHandler.RegisterLocalizationFolder()` in `ModPlugin.Awake()` loads `Shared\Localization\`
+- `LanguageHandler.RegisterLocalizationFolder()` in `ModPlugin.Awake()`
 
 # Shared files
-- `Shared` subfolder used in multiple projects in directory
-- Modify original files in `Shared`, NOT output directory
-- Example `csproj` link:
-  ```xml
-  <ItemGroup>
-    <None Include="..\Shared\Localization\*.*">
-      <Link>Localization\%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
-  ```
+- `Shared` subfolder files single source of truth if included in project
+- Included as `<Link>` in `csproj`
