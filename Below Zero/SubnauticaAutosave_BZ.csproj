@@ -17,7 +17,6 @@
     <DebugType>none</DebugType>
     <OutputPath>BepInEx\plugins\SubnauticaAutosave_BZ\</OutputPath>
     <DefineConstants>BELOWZERO</DefineConstants>
-    <WarningLevel>5</WarningLevel>
     <GenerateSerializationAssemblies>Off</GenerateSerializationAssemblies>
     <LangVersion>7.1</LangVersion>
   </PropertyGroup>
