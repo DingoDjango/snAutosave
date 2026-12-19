@@ -163,6 +163,7 @@ namespace SubnauticaAutosave
         {
             yield return null; // Wait one frame for binding to update
             if (!hasPendingQuicksaveKey) yield break;
+            hasPendingQuicksaveKey = false;
             if (quicksaveKeyObject == null) yield break;
             uGUI_Binding binding = quicksaveKeyObject.GetComponentInChildren<uGUI_Binding>();
             if (binding == null) yield break;
@@ -170,7 +171,6 @@ namespace SubnauticaAutosave
             string buttonName = GameInput.GetInputName(inputName);
             string displayText = uGUI.GetDisplayTextForBinding(buttonName);
             binding.currentText.text = displayText;
-            hasPendingQuicksaveKey = false;
         }
 #endif
 
@@ -200,7 +200,7 @@ namespace SubnauticaAutosave
             }
             if (autosaveWarningTimeOptionObject != null)
             {
-                autosaveWarningTimeOptionObject.SetActive(ShowSaveMessages);
+                autosaveWarningTimeOptionObject.SetActive(AutosaveOnTimer && ShowSaveMessages);
             }
         }
 
