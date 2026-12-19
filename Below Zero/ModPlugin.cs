@@ -1,5 +1,4 @@
 ﻿using BepInEx;
-using BepInEx.Configuration;
 using Nautilus.Handlers;
 using UnityEngine;
 
@@ -29,7 +28,7 @@ namespace SubnauticaAutosave
 		{
 			if (!ModOptions.hasPendingQuicksaveKey && Input.GetKeyDown(options.QuicksaveKey))
             {
-                if (SaveLoadManager.main.isSaving)
+                if (SaveLoadManager.main?.isSaving)
                 {
 #if DEBUG
                     LogMessage("Quicksave skipped: save operation in progress");
