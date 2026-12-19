@@ -33,15 +33,6 @@ namespace SubnauticaAutosave_Compatibility
             SaveCyclopsData();
         }
 
-        private static void QuitGame_Postfix(bool quitToDesktop)
-        {
-            if (!GameModeUtils.IsPermadeath())
-            {
-                return;
-            }
-            SaveCyclopsData();
-        }
-
         internal static void Initialize()
         {
             try
@@ -67,7 +58,7 @@ namespace SubnauticaAutosave_Compatibility
         }
 
         // Remove CyclopsDocking's postfixes from public methods that snAutosave bypasses.
-        // Re-attached at SaveGameAsync (every save path) and QuitGame (permadeath).
+        // Re-attached at SaveGameAsync (every save path).
         internal static void MoveCyclopsSaveHooks(Harmony compat, string cyclopsHarmonyId)
         {
             var saveGame = AccessTools.Method(typeof(IngameMenu), nameof(IngameMenu.SaveGame));
@@ -96,7 +87,6 @@ namespace SubnauticaAutosave_Compatibility
         internal static void ApplyPatches(Harmony harmony)
         {
             var saveGameAsync = AccessTools.Method(typeof(IngameMenu), "SaveGameAsync");
-            var quitGame = AccessTools.Method(typeof(IngameMenu), nameof(IngameMenu.QuitGame));
 
             try
             {
@@ -105,15 +95,6 @@ namespace SubnauticaAutosave_Compatibility
             catch (Exception ex)
             {
                 ModPlugin.LogError($"Patch IngameMenu.SaveGameAsync failed: {ex}");
-            }
-
-            try
-            {
-                harmony.Patch(original: quitGame, postfix: new HarmonyMethod(typeof(SaveHooks), nameof(QuitGame_Postfix)));
-            }
-            catch (Exception ex)
-            {
-                ModPlugin.LogError($"Patch IngameMenu.QuitGame failed: {ex}");
             }
         }
     }
