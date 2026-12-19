@@ -17,9 +17,9 @@ namespace SubnauticaAutosave_Compatibility
             try
             {
                 BaseFixer.SaveBaseParts();
-                if (_enableAutopilotFeature != null && (bool)_enableAutopilotFeature.GetValue(null) && _saveRoutes != null)
+                if ((bool?)_enableAutopilotFeature?.GetValue(null) == true)
                 {
-                    _saveRoutes.Invoke(null, null);
+                    _saveRoutes?.Invoke(null, null);
                 }
             }
             catch (Exception ex)
