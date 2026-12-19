@@ -57,10 +57,10 @@ namespace SubnauticaAutosave
 
             if (GameInput.GetButtonDown(keyBinds.Quicksave))
             {
-                if (SaveLoadManager.main.isSaving)
+                if (SaveLoadManager.main?.isSaving ?? true)
                 {
 #if DEBUG
-                    LogMessage("Quicksave skipped: save operation in progress");
+                    LogMessage("Quicksave skipped: save operation in progress or SaveLoadManager.main is null");
 #endif
                 }
                 else
