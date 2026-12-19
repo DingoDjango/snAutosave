@@ -9,11 +9,17 @@ namespace SubnauticaAutosave
 {
 	public static class HarmonyPatches
 	{
-
-		private static void Patch_ReportSaveError_Postfix(SaveLoadManager.SaveResult saveResult)
+		private static bool Patch_ReportSaveError_Prefix(SaveLoadManager.SaveResult saveResult, ref bool __result)
 		{
 			// Send save result to controller (vanilla doesn't store)
 			AutosaveControllerBase.lastSaveResult = saveResult;
+			AutosaveController controller = Player.main?.GetComponent<AutosaveController>();
+			if (saveResult.success || controller?.RotatingSaveSlot == null) return true;
+
+			// Vanilla's Retry button calls manual SaveGame, which would target main.
+			controller.ShowAutosaveWarningError();
+			__result = true;
+			return false;
 		}
 
 		private static bool Patch_PrettifyDate_Prefix(ref string __result, long dateTicks)
@@ -32,9 +38,58 @@ namespace SubnauticaAutosave
 
 		private static bool Patch_ManualSaveGame_Prefix()
 		{
-			Player.main?.GetComponent<AutosaveController>()?.SetMainSlotIfAutosave();
+			return !AutosaveControllerBase.SaveInProgress && !(IngameMenu.main?.isQuitting ?? false) &&
+				!(Player.main?.GetComponent<AutosaveController>()?.IsAutosaving ?? false);
+		}
 
-			return true;
+		private static void Patch_SaveGameAsync_Postfix(ref IEnumerator __result)
+		{
+			__result = AutosaveControllerBase.RouteSave(__result);
+		}
+
+		private static void Patch_QuitGameAsync_Postfix(ref IEnumerator __result)
+		{
+			__result = AutosaveControllerBase.WaitForSaveBeforeQuit(__result);
+		}
+
+		private static bool Patch_SaveToDeepStorageAsync_Prefix(SaveLoadManager __instance, ref CoroutineTask<SaveLoadManager.SaveResult> __result)
+		{
+			__result = AutosaveControllerBase.TryCommitSnapshot(__instance);
+			return __result == null;
+		}
+
+		private static bool Patch_GetContainerNamesAsync_Prefix(UserStoragePC __instance, ref UserStorageUtils.QueryOperation __result)
+		{
+			if (AutosaveControllerBase.SaveInProgress) return true;
+			try
+			{
+				AutosaveControllerBase.RecoverSlots(__instance);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				ModPlugin.Instance.LogError($"Save recovery failed: {ex}");
+				__result = new UserStorageUtils.QueryOperation();
+				__result.SetComplete(UserStorageUtils.GetResultForException(ex), ex.Message);
+				return false;
+			}
+		}
+
+		private static bool Patch_CreateSlotAsync_Prefix(ref CoroutineTask<SaveLoadManager.CreateResult> __result)
+		{
+			try
+			{
+				AutosaveControllerBase.RecoverSlots(PlatformUtils.main.GetUserStorage());
+				return true;
+			}
+			catch (Exception ex)
+			{
+				ModPlugin.Instance.LogError($"Cannot create a slot while save recovery is unresolved: {ex}");
+				TaskResult<SaveLoadManager.CreateResult> result = new TaskResult<SaveLoadManager.CreateResult>();
+				result.Set(new SaveLoadManager.CreateResult(false, SaveLoadManager.ConvertResult(UserStorageUtils.GetResultForException(ex)), null));
+				__result = new CoroutineTask<SaveLoadManager.CreateResult>(Array.Empty<object>().GetEnumerator(), result);
+				return false;
+			}
 		}
 
 		private static void Patch_ManualSaveGame_Postfix()
@@ -161,12 +216,27 @@ namespace SubnauticaAutosave
 			{
 				Harmony harmony = new Harmony("Dingo.Harmony.SubnauticaAutosave");
 
+				harmony.Patch(original: AccessTools.Method(typeof(SaveLoadManager), nameof(SaveLoadManager.CreateSlotAsync), Type.EmptyTypes),
+					prefix: new HarmonyMethod(typeof(HarmonyPatches), nameof(Patch_CreateSlotAsync_Prefix)));
+
 		/* In the main menu, show user-defined save slot date format */
 				// Patch: Utils.PrettifyDate
 				harmony.Patch(original: AccessTools.Method(typeof(Utils), nameof(Utils.PrettifyDate)),
 					prefix: new HarmonyMethod(typeof(HarmonyPatches), nameof(HarmonyPatches.Patch_PrettifyDate_Prefix)));
 
-				/* When saving manually, set to main slot if loaded from autosave */
+				HarmonyMethod routeSave = new HarmonyMethod(typeof(HarmonyPatches), nameof(Patch_SaveGameAsync_Postfix));
+				routeSave.after = new[] { "com.snmodding.nautilus" };
+				harmony.Patch(original: AccessTools.Method(typeof(IngameMenu), "SaveGameAsync"), postfix: routeSave);
+				HarmonyMethod waitForSave = new HarmonyMethod(typeof(HarmonyPatches), nameof(Patch_QuitGameAsync_Postfix));
+				waitForSave.after = routeSave.after;
+				harmony.Patch(original: AccessTools.Method(typeof(IngameMenu), nameof(IngameMenu.QuitGameAsync)), postfix: waitForSave);
+				harmony.Patch(original: AccessTools.Method(typeof(SaveLoadManager), nameof(SaveLoadManager.SaveToDeepStorageAsync), Type.EmptyTypes),
+					prefix: new HarmonyMethod(typeof(HarmonyPatches), nameof(Patch_SaveToDeepStorageAsync_Prefix)));
+				harmony.Patch(original: AccessTools.Method(typeof(UserStoragePC), nameof(UserStoragePC.GetContainerNamesAsync)),
+					prefix: new HarmonyMethod(typeof(HarmonyPatches), nameof(Patch_GetContainerNamesAsync_Prefix)));
+				AutosaveControllerBase.SnapshotRoutingReady = true;
+
+				/* Block overlapping manual saves and reset the timer when configured. */
 				// Patch: IngameMenu.SaveGame
 				harmony.Patch(original: AccessTools.Method(typeof(IngameMenu), nameof(IngameMenu.SaveGame)),
 							  prefix: new HarmonyMethod(typeof(HarmonyPatches), nameof(HarmonyPatches.Patch_ManualSaveGame_Prefix)),
@@ -205,7 +275,7 @@ namespace SubnauticaAutosave
 				/* Surface vanilla save failures to the autosave controller (backup keep + error flag) */
 				// Patch: IngameMenu.ReportSaveError
 				harmony.Patch(original: AccessTools.Method(typeof(IngameMenu), "ReportSaveError"),
-							  postfix: new HarmonyMethod(typeof(HarmonyPatches), nameof(HarmonyPatches.Patch_ReportSaveError_Postfix)));
+							  prefix: new HarmonyMethod(typeof(HarmonyPatches), nameof(HarmonyPatches.Patch_ReportSaveError_Prefix)));
 			}
 			catch (Exception ex)
 			{

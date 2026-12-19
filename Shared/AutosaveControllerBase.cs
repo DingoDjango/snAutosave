@@ -16,17 +16,31 @@ namespace SubnauticaAutosave
 
     public abstract class AutosaveControllerBase : MonoBehaviour
     {
+        private sealed class Snapshot
+        {
+            internal string Destination;
+            internal bool AdvanceCutoff;
+            internal bool Committed;
+        }
+
+        private const string TemporaryStagingFolder = ".autosave-staging";
+        private static readonly FieldInfo LastSaveTimeField = AccessTools.Field(typeof(SaveLoadManager), "lastSaveTime");
+        private static readonly FieldInfo AllowWritingFilesField = AccessTools.Field(typeof(SaveLoadManager), "allowWritingFiles");
+        private static readonly MethodInfo SetIsSavingMethod = AccessTools.PropertySetter(typeof(SaveLoadManager), nameof(SaveLoadManager.isSaving));
+        private static readonly FieldInfo GameInfoCacheField = AccessTools.Field(typeof(SaveLoadManager), "gameInfoCache");
+
+        private static Snapshot snapshot;
+
+        internal static bool SnapshotRoutingReady { get; set; }
+        internal static bool SaveInProgress { get; private set; }
+
         private const float InitialSaveDelaySeconds = 900f;
 
         private static readonly FieldInfo SavePathField = AccessTools.Field(typeof(UserStoragePC), "savePath");
 
-        private static readonly FieldInfo LastSaveTimeField = AccessTools.Field(typeof(SaveLoadManager), "lastSaveTime");
-
         private static readonly FieldInfo BuilderToolIsConstructingField = AccessTools.Field(typeof(BuilderTool), "isConstructing");
 
         private static readonly MethodInfo GetAllowSavingMethod = AccessTools.Method(typeof(IngameMenu), "GetAllowSaving");
-
-        private static readonly string[] BackupSuffixes = { "-old", "-old(1)", "-old(2)", "-old(3)", "-old(4)", "-old(5)", "-old(6)", "-old(7)", "-old(8)", "-old(9)" };
 
         private const string AutosaveSuffixFormat = "_auto{0:0000}";
 
@@ -46,27 +60,13 @@ namespace SubnauticaAutosave
 
         private UserStorage GlobalUserStorage => PlatformUtils.main?.GetUserStorage();
 
-        private string SavedGamesDirPath
+        internal static string GetSavedGamesDirPath(UserStorage storage)
         {
-            get
-            {
-                UserStorage globalUserStorage = this.GlobalUserStorage;
-
-                if (globalUserStorage == null || SavePathField == null)
-                {
-                    return null;
-                }
-
-                DirectoryInfo saveDir = new DirectoryInfo((string)SavePathField.GetValue(globalUserStorage));
-                string savePath = saveDir.FullName;
-
-#if DEBUG
-                ModPlugin.Instance.LogMessage($"Save path is {savePath}");
-#endif
-
-                return savePath;
-            }
+            return storage is UserStoragePC && SavePathField != null ? (string)SavePathField.GetValue(storage) : null;
         }
+
+        internal bool IsAutosaving => this.isSaving;
+        internal string RotatingSaveSlot { get; private set; }
 
         private bool GetAllowSavingExtra()
         {
@@ -130,22 +130,15 @@ namespace SubnauticaAutosave
             ModPlugin.Instance.LogMessage($"AutosaveCoroutine beginning at {Time.time}.");
 #endif
 
-            SaveLoadManager saveLoadManager = SaveLoadManager.main;
             bool useSeparateSlot = !ModPlugin.options.HardcoreMode;
-            if (useSeparateSlot && LastSaveTimeField == null)
+            if (useSeparateSlot && !SnapshotRoutingReady)
             {
-                ModPlugin.Instance.LogError("Autosave cannot switch slots: SaveLoadManager.lastSaveTime was not found.");
+                ModPlugin.Instance.LogError("Autosave cannot switch slots: snapshot routing is unavailable.");
                 this.ShowAutosaveWarningError();
                 yield break;
             }
 
-            this.SetMainSlotIfAutosave();
-            string mainSaveSlot = saveLoadManager.GetCurrentSlot();
-            DateTime mainSlotCutoff = useSeparateSlot ? (DateTime)LastSaveTimeField.GetValue(saveLoadManager) : default;
             this.isSaving = true;
-
-            string backupPath = null;
-            bool abort = false;
 
             // Not using Id.Save because vanilla already does
             FreezeTime.Begin(FreezeTime.Id.None);
@@ -158,258 +151,271 @@ namespace SubnauticaAutosave
 
                 if (useSeparateSlot)
                 {
-                    string autosaveSlotName = mainSaveSlot + this.SlotSuffixFormatted(this.RotateAutosaveSlotNumber());
-
-                    this.SetSlot(autosaveSlotName);
-
-                    backupPath = this.PrepareAutosaveSlot(autosaveSlotName, out abort);
+                    string mainSlot = this.GetMainSlotName(SaveLoadManager.main.GetCurrentSlot());
+                    string targetSlot = mainSlot + this.SlotSuffixFormatted(this.RotateAutosaveSlotNumber());
+                    this.RotatingSaveSlot = targetSlot;
                 }
 
-                if (!abort)
+                IEnumerator saveGameAsync = null;
+                try
                 {
-                    IEnumerator saveGameAsync = null;
+                    saveGameAsync = (IEnumerator)typeof(IngameMenu).GetMethod("SaveGameAsync", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(IngameMenu.main, null);
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
 
-                    try
-                    {
-                        saveGameAsync = (IEnumerator)typeof(IngameMenu).GetMethod("SaveGameAsync", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(IngameMenu.main, null);
-                    }
-                    catch (Exception e)
-                    {
-                        failure = e;
-                    }
-
-                    if (failure == null)
-                    {
-                        yield return saveGameAsync;
-
-#if DEBUG
-                        ModPlugin.Instance.LogMessage("AutosaveCoroutine() - saveGameAsync executed.");
-#endif
-
-                        try
-                        {
-                            this.ScheduleAutosave();
-                        }
-                        catch (Exception e)
-                        {
-                            failure = e;
-                        }
-                    }
+                if (failure == null)
+                {
+                    yield return saveGameAsync;
+                    this.ScheduleAutosave();
                 }
             }
             finally
             {
-                // always restore slot + unpause + reset state
+                FreezeTime.End(FreezeTime.Id.None);
+                this.RotatingSaveSlot = null;
+                this.warningTriggered = false;
+                this.isSaving = false;
+            }
+
+            if (failure != null || (lastSaveResult != null && !lastSaveResult.success))
+            {
+                ModPlugin.Instance.LogError($"Autosave failed: {failure} {lastSaveResult?.errorMessage}");
+            }
+        }
+
+        private static IEnumerator CommitSnapshot(SaveLoadManager manager, Snapshot attempt, TaskResult<SaveLoadManager.SaveResult> result)
+        {
+            if (manager.isSaving || manager.isLoading || LastSaveTimeField == null || AllowWritingFilesField == null || SetIsSavingMethod == null)
+            {
+                result.Set(new SaveLoadManager.SaveResult(false, SaveLoadManager.Error.InvalidCall, "Cannot start full Autosave snapshot.", 0));
+                yield break;
+            }
+
+            string destination = attempt.Destination;
+            bool previousAllowWriting = manager.GetAllowWritingFiles();
+            string stagingPath = null;
+            UserStorageUtils.SaveOperation operation = null;
+            try
+            {
+                SetIsSavingMethod.Invoke(manager, new object[] { true });
+                AllowWritingFilesField.SetValue(manager, false);
+                string slotPath = null;
+                string transactionPath = null;
                 try
                 {
-                    if (useSeparateSlot)
+                    UserStorage storage = PlatformUtils.main.GetUserStorage();
+                    string saveRoot = AutosaveControllerBase.GetSavedGamesDirPath(storage);
+                    if (string.IsNullOrEmpty(saveRoot) || !IsSlotDirectoryName(destination))
                     {
-                        this.SetSlot(mainSaveSlot);
-                        // The autosave committed to a different slot, not the main slot.
-                        LastSaveTimeField.SetValue(saveLoadManager, mainSlotCutoff);
+                        throw new IOException("Cannot stage the save: unsupported storage or invalid slot name.");
                     }
+                    slotPath = Path.Combine(saveRoot, destination);
+                    string transactionName = Path.Combine(TemporaryStagingFolder, destination);
+                    transactionPath = Path.Combine(saveRoot, transactionName);
+                    RecoverSlot(slotPath, transactionPath);
+                    string stagingName = Path.Combine(transactionName, "stage-" + Guid.NewGuid().ToString("N"));
+                    stagingPath = Path.Combine(saveRoot, stagingName);
+                    string tempPath = SaveLoadManager.GetTemporarySavePath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    List<string> files = new List<string>();
+                    foreach (string file in Directory.EnumerateFiles(tempPath, "*", SearchOption.AllDirectories))
+                    {
+                        string relativePath = file.Substring(tempPath.Length + 1);
+                        if (!SaveLoadManager.IsDeleteMetaFileName(relativePath)) files.Add(relativePath);
+                    }
+                    if (!files.Contains("gameinfo.json")) throw new IOException("Temporary snapshot has no gameinfo.json.");
+                    operation = storage.CopyFilesToContainerAsync(stagingName, tempPath, files, new List<string>(), new List<string>());
+                }
+                catch (Exception ex)
+                {
+                    ReportSnapshotFailure(result, ex);
+                }
+
+                if (operation == null) yield break;
+                yield return operation;
+                if (!operation.done || !operation.GetSuccessful())
+                {
+                    string message = operation.errorMessage ?? "Snapshot write did not complete.";
+                    ModPlugin.Instance.LogError(message);
+                    result.Set(new SaveLoadManager.SaveResult(false, operation.done ? SaveLoadManager.ConvertResult(operation.result) : SaveLoadManager.Error.UnknownError, message, operation.saveDataSize));
+                    yield break;
+                }
+
+                try
+                {
+                    PromoteSnapshot(slotPath, transactionPath, stagingPath);
+                    attempt.Committed = true;
+                    if (attempt.AdvanceCutoff) LastSaveTimeField.SetValue(manager, DateTime.Now);
+                    result.Set(new SaveLoadManager.SaveResult(true, SaveLoadManager.Error.None, null, operation.saveDataSize));
+                }
+                catch (Exception ex)
+                {
+                    ReportSnapshotFailure(result, ex);
+                }
+            }
+            finally
+            {
+                AllowWritingFilesField.SetValue(manager, previousAllowWriting);
+                SetIsSavingMethod.Invoke(manager, new object[] { false });
+                if ((operation == null || operation.done) && stagingPath != null && Directory.Exists(stagingPath))
+                {
+                    DeleteBackupAsync(stagingPath);
+                }
+            }
+        }
+
+        private static void ReportSnapshotFailure(TaskResult<SaveLoadManager.SaveResult> result, Exception error)
+        {
+            ModPlugin.Instance.LogError($"Full snapshot failed: {error}");
+            result.Set(new SaveLoadManager.SaveResult(false, SaveLoadManager.ConvertResult(UserStorageUtils.GetResultForException(error)), error.Message, 0));
+        }
+
+        private static bool IsSlotDirectoryName(string name)
+        {
+            return !string.IsNullOrEmpty(name) && System.Text.RegularExpressions.Regex.IsMatch(name, @"\Aslot[0-9]{4}(?:_auto[0-9]{4})?\z");
+        }
+
+        private static void RecoverSlot(string slotPath, string transactionPath)
+        {
+            string backupPath = Path.Combine(transactionPath, "pending-backup");
+            string readyPath = Path.Combine(transactionPath, "ready");
+            if (!Directory.Exists(readyPath)) return;
+
+            if (!Directory.Exists(slotPath) && Directory.Exists(backupPath))
+            {
+                Directory.Move(backupPath, slotPath);
+            }
+
+            string interruptedPath = Path.Combine(transactionPath, "interrupted-" + Guid.NewGuid().ToString("N"));
+            Directory.Move(readyPath, interruptedPath);
+#if !DEBUG
+            DeleteBackupAsync(interruptedPath);
+#endif
+        }
+
+        private static void PromoteSnapshot(string slotPath, string transactionPath, string stagingPath)
+        {
+            if (!File.Exists(Path.Combine(stagingPath, "gameinfo.json"))) throw new IOException("Staged snapshot has no gameinfo.json.");
+            // Keep the last backup until the new snapshot is live. If interrupted, recover only a missing live slot.
+            string backupPath = Path.Combine(transactionPath, "pending-backup");
+            string priorBackup = null;
+            if (Directory.Exists(backupPath))
+            {
+                priorBackup = Path.Combine(transactionPath, "previous-" + Guid.NewGuid().ToString("N"));
+                Directory.Move(backupPath, priorBackup);
+            }
+
+            // A ready snapshot marks an interrupted swap; a retained backup alone does not.
+            string readyPath = Path.Combine(transactionPath, "ready");
+            Directory.Move(stagingPath, readyPath);
+            try
+            {
+                if (Directory.Exists(slotPath)) Directory.Move(slotPath, backupPath);
+                Directory.Move(readyPath, slotPath);
+            }
+            catch
+            {
+                try { RecoverSlot(slotPath, transactionPath); }
+                catch (Exception ex) { ModPlugin.Instance.LogError($"Restore failed; backup kept at {backupPath}: {ex}"); }
+                throw;
+            }
+
+            if (priorBackup != null && Directory.Exists(backupPath)) DeleteBackupAsync(priorBackup);
+        }
+
+        internal static void RecoverSlots(UserStorage storage)
+        {
+            string saveRoot = AutosaveControllerBase.GetSavedGamesDirPath(storage);
+            if (string.IsNullOrEmpty(saveRoot)) return;
+            string root = Path.Combine(saveRoot, TemporaryStagingFolder);
+            if (!Directory.Exists(root)) return;
+            foreach (string transaction in Directory.EnumerateDirectories(root))
+            {
+                string slot = Path.GetFileName(transaction);
+                if (IsSlotDirectoryName(slot)) RecoverSlot(Path.Combine(saveRoot, slot), transaction);
+            }
+        }
+
+        internal static IEnumerator WaitForSaveBeforeQuit(IEnumerator original)
+        {
+            while (SaveInProgress)
+            {
+                yield return null;
+            }
+
+            yield return original;
+        }
+
+        internal static IEnumerator RouteSave(IEnumerator original)
+        {
+            if (SaveInProgress || SaveLoadManager.main.isSaving || SaveLoadManager.main.isLoading)
+            {
+                yield break;
+            }
+
+            if (!SnapshotRoutingReady)
+            {
+                yield return original;
+                yield break;
+            }
+
+            SaveLoadManager manager = SaveLoadManager.main;
+            AutosaveController controller = Player.main?.GetComponent<AutosaveController>();
+            string originalSlot = manager.GetCurrentSlot();
+            string rotatingSlot = controller?.RotatingSaveSlot;
+            string destination = rotatingSlot ?? originalSlot;
+            if (rotatingSlot == null && controller != null && !controller.IsAutosaving &&
+                IsSlotDirectoryName(originalSlot) && originalSlot.Contains("_auto"))
+            {
+                destination = controller.GetMainSlotName(originalSlot);
+            }
+
+            // Outside this coroutine the active slot is always the incremental baseline.
+            Snapshot attempt = rotatingSlot != null || destination != originalSlot
+                ? new Snapshot { Destination = destination, AdvanceCutoff = rotatingSlot == null || destination == originalSlot }
+                : null;
+            Dictionary<string, SaveLoadManager.GameInfo> cache = attempt == null ? null :
+                GameInfoCacheField?.GetValue(manager) as Dictionary<string, SaveLoadManager.GameInfo>;
+            SaveLoadManager.GameInfo previousInfo = attempt == null ? null : manager.GetGameInfo(destination);
+            SaveInProgress = true;
+            snapshot = attempt;
+            try
+            {
+                if (destination != originalSlot) controller.SetSlot(destination);
+                yield return original;
+            }
+            finally
+            {
+                try
+                {
+                    if (attempt != null && !attempt.Committed && cache != null)
+                    {
+                        if (previousInfo == null) cache.Remove(destination);
+                        else cache[destination] = previousInfo;
+                    }
+                    if (destination != originalSlot && (rotatingSlot != null || !attempt.Committed)) controller.SetSlot(originalSlot);
+                    (original as IDisposable)?.Dispose();
                 }
                 finally
                 {
-                    FreezeTime.End(FreezeTime.Id.None);
-
-                    this.warningTriggered = false;
-                    this.isSaving = false;
+                    snapshot = null;
+                    SaveInProgress = false;
                 }
-            }
-
-            bool saveFailed = failure != null || (lastSaveResult != null && !lastSaveResult.success);
-
-            if (!saveFailed)
-            {
-                if (!string.IsNullOrEmpty(backupPath))
-                {
-                    this.DeleteBackupAsync(backupPath);
-                }
-            }
-            else
-            {
-                string errorCode = lastSaveResult != null ? lastSaveResult.error.ToString() : "None";
-                string errorMessage = lastSaveResult != null ? lastSaveResult.errorMessage : null;
-
-                ModPlugin.Instance.LogError($"Autosave failure!\nException: {failure}\nError code: {errorCode}\nError message: {errorMessage})\nBackup kept: {backupPath}");
             }
         }
 
-        // Pre-seeds a fresh slot in staging before renaming the existing slot dir to the next free backup name.
-        // Returns this cycle's backupPath (null = abort, or no backup created on a fresh slot).
-        private string PrepareAutosaveSlot(string autosaveSlotName, out bool abort)
+        internal static CoroutineTask<SaveLoadManager.SaveResult> TryCommitSnapshot(SaveLoadManager manager)
         {
-            abort = false;
-            string stagingPath = null;
+            if (snapshot == null) return null;
 
-            try
-            {
-                string saveRoot = this.SavedGamesDirPath;
-                string slotPath = Path.Combine(saveRoot, autosaveSlotName);
-
-                // Fresh slot: pre-seed from temp, no backup this cycle.
-                string backupPath = null;
-
-                if (Directory.Exists(slotPath))
-                {
-                    string newestBackup = this.FindNewestBackup(slotPath);
-                    if (newestBackup != null && GameInfoIdentical(Path.Combine(slotPath, "gameinfo.json"), Path.Combine(newestBackup, "gameinfo.json")))
-                    {
-                        return this.AbortSlotPreparation($"{autosaveSlotName} matches newest backup {newestBackup}. Backups kept.", out abort);
-                    }
-
-                    backupPath = this.NextFreeBackup(slotPath);
-                    if (backupPath == null)
-                    {
-                        return this.AbortSlotPreparation($"No free backup name for {autosaveSlotName} (10 max). Backups kept.", out abort);
-                    }
-                }
-
-                string tempPath = SaveLoadManager.GetTemporarySavePath();
-                if (!Directory.Exists(tempPath))
-                {
-                    return this.AbortSlotPreparation($"Temporary save folder does not exist: {tempPath}", out abort);
-                }
-
-                // Keep partial copies out of the live slot and vanilla's top-level slot scan.
-                stagingPath = Path.Combine(saveRoot, ".autosave-staging", Guid.NewGuid().ToString("N"));
-                this.PreSeedTemporarySaveToSlot(tempPath, stagingPath);
-
-                if (backupPath != null)
-                {
-                    Directory.Move(slotPath, backupPath);
-                }
-
-                try
-                {
-                    Directory.Move(stagingPath, slotPath);
-                }
-                catch
-                {
-                    if (backupPath != null)
-                    {
-                        try
-                        {
-                            Directory.Move(backupPath, slotPath);
-                        }
-                        catch (Exception restoreError)
-                        {
-                            ModPlugin.Instance.LogError($"Could not restore {slotPath}. Backup kept at {backupPath}: {restoreError}");
-                        }
-                    }
-
-                    throw;
-                }
-
-                return backupPath;
-            }
-            catch (Exception ex)
-            {
-                if (stagingPath != null && Directory.Exists(stagingPath))
-                {
-                    this.DeleteBackupAsync(stagingPath);
-                }
-
-                return this.AbortSlotPreparation($"PrepareAutosaveSlot failed for {autosaveSlotName}: {ex}", out abort);
-            }
-        }
-
-        private string AbortSlotPreparation(string errorMessage, out bool abort)
-        {
-            abort = true;
-            ModPlugin.Instance.LogError(errorMessage);
-            this.ShowAutosaveWarningError();
-            return null;
-        }
-
-        // Highest-numbered existing backup: -old, -old(1) ... -old(9). Returns null if none.
-        private string FindNewestBackup(string slotPath)
-        {
-            string newestBackup = null;
-
-            foreach (string backupPath in BackupSuffixes)
-            {
-                string candidate = slotPath + backupPath;
-
-                if (Directory.Exists(candidate))
-                {
-                    newestBackup = candidate;
-                }
-            }
-
-            return newestBackup;
-        }
-
-        // First free backup name. Returns null when all 10 are taken.
-        private string NextFreeBackup(string slotPath)
-        {
-            foreach (string backupPath in BackupSuffixes)
-            {
-                string candidate = slotPath + backupPath;
-
-                if (!Directory.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-
-            return null;
-        }
-
-        // Byte-compares gameinfo.json of two dirs
-        private bool GameInfoIdentical(string firstGameInfoPath, string secondGameInfoPath)
-        {
-            if (!File.Exists(firstGameInfoPath) || !File.Exists(secondGameInfoPath))
-            {
-                return false;
-            }
-
-            try
-            {
-                byte[] firstBytes = File.ReadAllBytes(firstGameInfoPath);
-                byte[] secondBytes = File.ReadAllBytes(secondGameInfoPath);
-
-                if (firstBytes.Length != secondBytes.Length)
-                {
-                    return false;
-                }
-
-                for (int i = 0; i < firstBytes.Length; i++)
-                {
-                    if (firstBytes[i] != secondBytes[i])
-                    {
-                        return false;
-                    }
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ModPlugin.Instance.LogError($"Failed to compare {firstGameInfoPath} and {secondGameInfoPath}: {ex}");
-
-                return false;
-            }
-        }
-
-        // Recursive copy of ALL temp files into the slot dir (rows, screenshots, Map, anything).
-        private void PreSeedTemporarySaveToSlot(string tempPath, string slotPath)
-        {
-            tempPath = tempPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            Directory.CreateDirectory(slotPath);
-
-            foreach (string tempFile in Directory.GetFiles(tempPath, "*", SearchOption.AllDirectories))
-            {
-                string relativePath = tempFile.Substring(tempPath.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                string destinationPath = Path.Combine(slotPath, relativePath);
-                Directory.CreateDirectory(Path.GetDirectoryName(destinationPath));
-                File.Copy(tempFile, destinationPath);
-            }
+            TaskResult<SaveLoadManager.SaveResult> result = new TaskResult<SaveLoadManager.SaveResult>();
+            return new CoroutineTask<SaveLoadManager.SaveResult>(CommitSnapshot(manager, snapshot, result), result);
         }
 
         // Background delete of THIS cycle's backup only, off the main thread. Older backups never touched.
-        private void DeleteBackupAsync(string backupPath)
+        private static void DeleteBackupAsync(string backupPath)
         {
             try
             {
@@ -436,7 +442,7 @@ namespace SubnauticaAutosave
         }
 
         // Vanilla-style modal (mirrors IngameMenu.ReportSaveError)
-        private void ShowAutosaveWarningError()
+        internal void ShowAutosaveWarningError()
         {
             if (awaitingConfirmation)
             {
@@ -505,7 +511,7 @@ namespace SubnauticaAutosave
                 mainSaveSlot = this.GetMainSlotName(mainSaveSlot);
             }
 
-            string savedGamesDir = this.SavedGamesDirPath;
+            string savedGamesDir = GetSavedGamesDirPath(this.GlobalUserStorage);
             string searchPattern = "*" + mainSaveSlot + "_auto" + "*";
 
             if (!string.IsNullOrEmpty(savedGamesDir) && Directory.Exists(savedGamesDir))
@@ -630,18 +636,6 @@ namespace SubnauticaAutosave
             }
         }
 
-        public void SetMainSlotIfAutosave()
-        {
-            string currentSlot = SaveLoadManager.main.GetCurrentSlot();
-
-            if (currentSlot.Contains("auto"))
-            {
-                string mainSaveSlot = this.GetMainSlotName(currentSlot);
-
-                this.SetSlot(mainSaveSlot);
-            }
-        }
-
         public void ScheduleAutosave(bool settingsChanged = false, bool showMessage = true)
         {
             if (ModPlugin.options.AutosaveOnTimer)
@@ -673,7 +667,7 @@ namespace SubnauticaAutosave
 
         public bool TryExecuteAutosave()
         {
-            if (awaitingConfirmation)
+            if (awaitingConfirmation || SaveInProgress || IngameMenu.main == null || IngameMenu.main.isQuitting)
             {
                 return false;
             }
