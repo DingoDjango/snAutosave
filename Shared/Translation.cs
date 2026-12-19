@@ -2,8 +2,6 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
-using System.IO;
-using System.Reflection;
 
 namespace SubnauticaAutosave
 {
@@ -102,7 +100,7 @@ namespace SubnauticaAutosave
 
         internal static string GetCustomDateFormat(DateTime dateTime)
         {
-            CultureInfo culture = (CultureInfo)typeof(Language).GetField("currentCultureInfo", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(Language.main);
+            CultureInfo culture = Language.main.CurrentCulture;
 
 #if DEBUG
             ModPlugin.Instance.LogMessage($"culture == {culture}.");
