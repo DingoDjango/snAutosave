@@ -23,7 +23,7 @@ namespace SubnauticaAutosave
             internal bool Committed;
         }
 
-        private const string TemporaryStagingFolder = ".autosave-staging";
+        internal const string TemporaryStagingFolder = ".autosave-staging";
         private static readonly FieldInfo LastSaveTimeField = AccessTools.Field(typeof(SaveLoadManager), "lastSaveTime");
         private static readonly FieldInfo AllowWritingFilesField = AccessTools.Field(typeof(SaveLoadManager), "allowWritingFiles");
         private static readonly MethodInfo SetIsSavingMethod = AccessTools.PropertySetter(typeof(SaveLoadManager), nameof(SaveLoadManager.isSaving));
@@ -33,8 +33,17 @@ namespace SubnauticaAutosave
 
         internal static bool SnapshotRoutingReady { get; set; }
         internal static bool SaveInProgress { get; private set; }
+        internal static bool QuitPending { get; private set; }
+
+        internal static bool AreReflectionMembersReady =>
+            LastSaveTimeField != null &&
+            AllowWritingFilesField != null &&
+            SetIsSavingMethod != null &&
+            GameInfoCacheField != null &&
+            SavePathField != null;
 
         private const float InitialSaveDelaySeconds = 900f;
+        private const float FailureRetryDelaySeconds = 60f;
 
         private static readonly FieldInfo SavePathField = AccessTools.Field(typeof(UserStoragePC), "savePath");
 
@@ -169,20 +178,38 @@ namespace SubnauticaAutosave
                 if (failure == null)
                 {
                     yield return saveGameAsync;
-                    this.ScheduleAutosave();
                 }
             }
             finally
             {
                 FreezeTime.End(FreezeTime.Id.None);
                 this.RotatingSaveSlot = null;
-                this.warningTriggered = false;
                 this.isSaving = false;
             }
 
-            if (failure != null || (lastSaveResult != null && !lastSaveResult.success))
+            if (failure != null)
             {
-                ModPlugin.Instance.LogError($"Autosave failed: {failure} {lastSaveResult?.errorMessage}");
+                ModPlugin.Instance.LogError($"Autosave failed: {failure}");
+                this.ShowAutosaveWarningError();
+                this.DelayAutosave(FailureRetryDelaySeconds);
+                this.warningTriggered = false;
+            }
+            else if (lastSaveResult == null)
+            {
+#if DEBUG
+                ModPlugin.Instance.LogMessage("Autosave skipped: another save or load was in progress.");
+#endif
+                this.DelayAutosave();
+            }
+            else if (!lastSaveResult.success)
+            {
+                ModPlugin.Instance.LogError($"Autosave failed ({lastSaveResult.error}): {lastSaveResult.errorMessage}");
+                this.DelayAutosave(FailureRetryDelaySeconds);
+                this.warningTriggered = false;
+            }
+            else
+            {
+                this.ScheduleAutosave();
             }
         }
 
@@ -298,7 +325,7 @@ namespace SubnauticaAutosave
         private static void PromoteSnapshot(string slotPath, string transactionPath, string stagingPath)
         {
             if (!File.Exists(Path.Combine(stagingPath, "gameinfo.json"))) throw new IOException("Staged snapshot has no gameinfo.json.");
-            // Keep the last backup until the new snapshot is live. If interrupted, recover only a missing live slot.
+            // Move the previous slot aside only during the swap; delete it asynchronously once the new snapshot is live.
             string backupPath = Path.Combine(transactionPath, "pending-backup");
             string priorBackup = null;
             if (Directory.Exists(backupPath))
@@ -322,7 +349,21 @@ namespace SubnauticaAutosave
                 throw;
             }
 
-            if (priorBackup != null && Directory.Exists(backupPath)) DeleteBackupAsync(priorBackup);
+            try
+            {
+                if (Directory.Exists(backupPath))
+                {
+                    string obsoleteBackup = Path.Combine(transactionPath, "obsolete-" + Guid.NewGuid().ToString("N"));
+                    Directory.Move(backupPath, obsoleteBackup);
+                    DeleteBackupAsync(obsoleteBackup);
+                }
+
+                if (priorBackup != null) DeleteBackupAsync(priorBackup);
+            }
+            catch (Exception ex)
+            {
+                ModPlugin.Instance.LogError($"Failed to queue backup cleanup in {transactionPath}: {ex}");
+            }
         }
 
         internal static void RecoverSlots(UserStorage storage)
@@ -340,12 +381,27 @@ namespace SubnauticaAutosave
 
         internal static IEnumerator WaitForSaveBeforeQuit(IEnumerator original)
         {
-            while (SaveInProgress)
+            if (QuitPending)
             {
-                yield return null;
+                (original as IDisposable)?.Dispose();
+                yield break;
             }
 
-            yield return original;
+            QuitPending = true;
+            try
+            {
+                while (SaveInProgress)
+                {
+                    yield return null;
+                }
+
+                yield return original;
+            }
+            finally
+            {
+                QuitPending = false;
+                (original as IDisposable)?.Dispose();
+            }
         }
 
         internal static IEnumerator RouteSave(IEnumerator original)
@@ -366,7 +422,7 @@ namespace SubnauticaAutosave
             string originalSlot = manager.GetCurrentSlot();
             string rotatingSlot = controller?.RotatingSaveSlot;
             string destination = rotatingSlot ?? originalSlot;
-            if (rotatingSlot == null && controller != null && !controller.IsAutosaving &&
+            if (rotatingSlot == null && controller != null &&
                 IsSlotDirectoryName(originalSlot) && originalSlot.Contains("_auto"))
             {
                 destination = controller.GetMainSlotName(originalSlot);
@@ -512,7 +568,7 @@ namespace SubnauticaAutosave
             }
 
             string savedGamesDir = GetSavedGamesDirPath(this.GlobalUserStorage);
-            string searchPattern = "*" + mainSaveSlot + "_auto" + "*";
+            string searchPattern = mainSaveSlot + "_auto*";
 
             if (!string.IsNullOrEmpty(savedGamesDir) && Directory.Exists(savedGamesDir))
             {
@@ -584,9 +640,6 @@ namespace SubnauticaAutosave
 
         private bool IsSafeToSave()
         {
-            // Vanilla checks (cinematics, saving status)
-            bool saveAllowed = (bool)GetAllowSavingMethod?.Invoke(IngameMenu.main, null);
-
             if (GetAllowSavingMethod == null)
             {
 #if DEBUG
@@ -595,6 +648,9 @@ namespace SubnauticaAutosave
 
                 return false;
             }
+
+            // Vanilla checks (cinematics, saving status)
+            bool saveAllowed = (bool)GetAllowSavingMethod.Invoke(IngameMenu.main, null);
 
 
             if (!saveAllowed)
@@ -649,6 +705,7 @@ namespace SubnauticaAutosave
 
                 // Time.time returns a float in terms of seconds
                 this.nextSaveTriggerTime = Time.time + (60 * addedMinutes);
+                this.warningTriggered = false;
 
 #if DEBUG
                 ModPlugin.Instance.LogMessage($"ScheduleAutosave() - new trigger time == {this.nextSaveTriggerTime}");
@@ -662,12 +719,12 @@ namespace SubnauticaAutosave
 
         public void DelayAutosave(float addedSeconds = 5f)
         {
-            this.nextSaveTriggerTime += addedSeconds;
+            this.nextSaveTriggerTime = Mathf.Max(this.nextSaveTriggerTime, Time.time + addedSeconds);
         }
 
         public bool TryExecuteAutosave()
         {
-            if (awaitingConfirmation || SaveInProgress || IngameMenu.main == null || IngameMenu.main.isQuitting)
+            if (awaitingConfirmation || SaveInProgress || QuitPending || IngameMenu.main == null || IngameMenu.main.isQuitting)
             {
                 return false;
             }
