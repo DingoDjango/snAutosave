@@ -17,7 +17,7 @@ namespace SubnauticaAutosave_Compatibility
 
         public const string modGUID = "Dingo.SN.SubnauticaAutosave_Comp_CyclopsDocking";
         public const string modName = "Subnautica Autosave and Cyclops Docking Compatibility Patch";
-        public const string modVersion = "1.0.8.3031";
+        public const string modVersion = "1.1.8.3031";
 
         private void Awake()
         {
