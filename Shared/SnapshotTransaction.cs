@@ -279,7 +279,7 @@ namespace SubnauticaAutosave
             string originalSlot = manager.GetCurrentSlot();
             string rotatingSlot = controller?.RotatingSaveSlot;
             string destination = rotatingSlot ?? originalSlot;
-            if (rotatingSlot == null && !ModPlugin.options.HardcoreMode && controller != null &&
+            if (rotatingSlot == null && !ModPlugin.options.HardcoreMode && !AutosaveControllerBase.IsPermadeath && controller != null &&
                 IsSlotDirectoryName(originalSlot) && originalSlot.Contains(AutosaveControllerBase.AutosaveSlotMarker))
             {
                 destination = AutosaveControllerBase.GetMainSlotName(originalSlot);

@@ -23,6 +23,19 @@ namespace SubnauticaAutosave
         private static readonly MethodInfo SaveGameAsyncMethod = AccessTools.Method(typeof(IngameMenu), "SaveGameAsync");
         private static readonly MethodInfo GetAllowSavingMethod = AccessTools.Method(typeof(IngameMenu), "GetAllowSaving");
 
+        // Permadeath wipes the main slot on death; rotating autosave slots would act as a revive loophole, so save in place.
+        internal static bool IsPermadeath
+        {
+            get
+            {
+#if BELOWZERO
+                return GameModeManager.GetOption<bool>(GameOption.PermanentDeath);
+#else
+                return GameModeUtils.IsPermadeath();
+#endif
+            }
+        }
+
         // Blocks new autosave triggers while the error report popup is open.
         private bool awaitingConfirmation = false;
         private int latestAutosaveSlot = -1;
@@ -85,7 +98,7 @@ namespace SubnauticaAutosave
             ModPlugin.Instance.LogMessage($"AutosaveCoroutine beginning at {Time.time}.");
 #endif
 
-            bool useSeparateSlot = !ModPlugin.options.HardcoreMode;
+            bool useSeparateSlot = !ModPlugin.options.HardcoreMode && !IsPermadeath;
             if (SaveGameAsyncMethod == null || (useSeparateSlot && !SnapshotTransaction.SnapshotRoutingReady))
             {
                 ModPlugin.Instance.LogError(SaveGameAsyncMethod == null
