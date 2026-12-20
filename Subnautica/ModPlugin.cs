@@ -26,8 +26,6 @@ namespace SubnauticaAutosave
             // Unbind vanilla "[" + "]" from secondary bindings
             GameInput.SetBinding(GameInput.Device.Keyboard, GameInput.Button.CycleNext, GameInput.BindingSet.Secondary, string.Empty);
             GameInput.SetBinding(GameInput.Device.Keyboard, GameInput.Button.CyclePrev, GameInput.BindingSet.Secondary, string.Empty);
-
-            yield break;
         }
 #endif
 
@@ -57,10 +55,10 @@ namespace SubnauticaAutosave
 
             if (GameInput.GetButtonDown(keyBinds.Quicksave))
             {
-                if (SaveLoadManager.main?.isSaving ?? true)
+                if ((SaveLoadManager.main?.isSaving ?? true) || FPSInputModule.current?.lastGroup != null)
                 {
 #if DEBUG
-                    LogMessage("Quicksave skipped: save operation in progress or SaveLoadManager.main is null");
+                    LogMessage("Quicksave skipped: save in progress, save unavailable, or UI input group active");
 #endif
                 }
                 else
@@ -77,21 +75,6 @@ namespace SubnauticaAutosave
                 Player.main?.GetComponent<AutosaveController>()?.TryExecuteAutosave();
             }
 #endif
-        }
-
-        public override void LogMessage(string message)
-        {
-            Debug.Log($"{modName} :: {message}");
-        }
-
-        public override void LogWarning(string warning)
-        {
-            Debug.LogWarning($"{modName} :: {warning}");
-        }
-
-        public override void LogError(string error)
-        {
-            Debug.LogError($"{modName} :: {error}");
         }
     }
 }

@@ -37,9 +37,9 @@ namespace SubnauticaAutosave_Compatibility
         {
             try
             {
-                var asm = typeof(BaseFixer).Assembly;
-                var autoPilot = asm.GetType("CyclopsDockingMod.Routing.AutoPilot");
-                var configOptions = asm.GetType("CyclopsDockingMod.ConfigOptions");
+                Assembly asm = typeof(BaseFixer).Assembly;
+                Type autoPilot = asm.GetType("CyclopsDockingMod.Routing.AutoPilot");
+                Type configOptions = asm.GetType("CyclopsDockingMod.ConfigOptions");
 
                 if (autoPilot != null)
                 {
@@ -61,8 +61,8 @@ namespace SubnauticaAutosave_Compatibility
         // Re-attached at SaveGameAsync (every save path).
         internal static void MoveCyclopsSaveHooks(Harmony compat, string cyclopsHarmonyId)
         {
-            var saveGame = AccessTools.Method(typeof(IngameMenu), nameof(IngameMenu.SaveGame));
-            var quitGame = AccessTools.Method(typeof(IngameMenu), nameof(IngameMenu.QuitGame));
+            MethodInfo saveGame = AccessTools.Method(typeof(IngameMenu), nameof(IngameMenu.SaveGame));
+            MethodInfo quitGame = AccessTools.Method(typeof(IngameMenu), nameof(IngameMenu.QuitGame));
 
             try
             {
@@ -86,7 +86,7 @@ namespace SubnauticaAutosave_Compatibility
         // Manual patch entrypoints. Per .agents/Style.md harmony patching is manual.
         internal static void ApplyPatches(Harmony harmony)
         {
-            var saveGameAsync = AccessTools.Method(typeof(IngameMenu), "SaveGameAsync");
+            MethodInfo saveGameAsync = AccessTools.Method(typeof(IngameMenu), "SaveGameAsync");
 
             try
             {

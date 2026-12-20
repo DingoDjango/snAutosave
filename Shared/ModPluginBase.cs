@@ -1,4 +1,5 @@
 ﻿using BepInEx;
+using UnityEngine;
 
 namespace SubnauticaAutosave
 {
@@ -11,10 +12,19 @@ namespace SubnauticaAutosave
 
         public static ModOptions options;
 
-        public abstract void LogMessage(string message);
+        public void LogMessage(string message)
+        {
+            Debug.Log($"{ModPlugin.modName} :: {message}");
+        }
 
-        public abstract void LogWarning(string warning);
+        public void LogWarning(string warning)
+        {
+            Debug.LogWarning($"{ModPlugin.modName} :: {warning}");
+        }
 
-        public abstract void LogError(string error);
+        public void LogError(string error)
+        {
+            Debug.LogError($"{ModPlugin.modName} :: {error}");
+        }
     }
 }

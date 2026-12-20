@@ -193,9 +193,9 @@ namespace SubnauticaAutosave
 
             // Skip interrupted saves (no gameinfo.json)
             IEnumerable<DirectoryInfo> saveSlotsByLastModified = saveDirectories
-                .Select(d => new { Dir = d, Info = d.GetFiles("gameinfo.json").FirstOrDefault() })
-                .Where(x => x.Info != null)
-                .OrderByDescending(x => x.Info.LastWriteTimeUtc)
+                .Select(d => new { Dir = d, GameInfoPath = Path.Combine(d.FullName, "gameinfo.json") })
+                .Where(x => File.Exists(x.GameInfoPath))
+                .OrderByDescending(x => File.GetLastWriteTimeUtc(x.GameInfoPath))
                 .Select(x => x.Dir);
 
             foreach (DirectoryInfo saveDir in saveSlotsByLastModified)
@@ -267,7 +267,7 @@ namespace SubnauticaAutosave
             int priorWarningSeconds = ModPlugin.options.AutosaveWarningTime;
             if (ModPlugin.options.ShowSaveMessages && !this.warningTriggered && Time.time >= this.nextSaveTriggerTime - priorWarningSeconds)
             {
-                ErrorMessage.AddWarning("AutosaveWarning".FormatTranslate(priorWarningSeconds.ToString()));
+                ErrorMessage.AddWarning("AutosaveWarning".FormatTranslate(priorWarningSeconds));
                 this.warningTriggered = true;
             }
             else if (!this.isSaving && Time.time >= this.nextSaveTriggerTime && !this.TryExecuteAutosave())
@@ -346,7 +346,7 @@ namespace SubnauticaAutosave
 
             if (ModPlugin.options.ShowSaveMessages && showMessage)
             {
-                ErrorMessage.AddWarning("AutosaveEnding".FormatTranslate(addedMinutes.ToString()));
+                ErrorMessage.AddWarning("AutosaveEnding".FormatTranslate(addedMinutes));
             }
         }
 

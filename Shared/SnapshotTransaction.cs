@@ -326,7 +326,6 @@ namespace SubnauticaAutosave
         {
             if (snapshot == null) return null;
 
-            ErrorLogged = false;
             TaskResult<SaveLoadManager.SaveResult> result = new TaskResult<SaveLoadManager.SaveResult>();
             return new CoroutineTask<SaveLoadManager.SaveResult>(CommitSnapshot(manager, snapshot, result), result);
         }

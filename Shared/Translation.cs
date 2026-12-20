@@ -7,34 +7,24 @@ namespace SubnauticaAutosave
 {
     public enum DateTimeFormat
     {
-        [Description("dd M yyyy (24h) → 22 May 2025 - 15:30")]
         DMMMYYYY_24Hour,
-        [Description("dd.mm.yyyy (24h) → 22.05.2025 - 15:30")]
         DMY_24Hour,
-        [Description("yyyy.mm.dd (24h) → 2025.05.22 - 15:30")]
         YMD_24Hour,
-        [Description("dd M yyyy (12h) → 22 May 2025 - 03:30 PM")]
         DMMMYYYY_12Hour,
-        [Description("mm.dd.yyyy (12h) → 05.22.2025 - 03:30 PM")]
         MDY_12Hour,
-    }
-
-    public static class DateTimeFormatLibrary
-    {
-        public static readonly Dictionary<DateTimeFormat, string> DateTimes = new Dictionary<DateTimeFormat, string>();
-
-        static DateTimeFormatLibrary()
-        {
-            DateTimes[DateTimeFormat.DMMMYYYY_24Hour] = "{0:dd MMMM yyyy - HH:mm}";     // 22 May 2025 - 15:30
-            DateTimes[DateTimeFormat.DMY_24Hour] = "{0:dd.MM.yyyy - HH:mm}";            // 22.05.2025 - 15:30
-            DateTimes[DateTimeFormat.YMD_24Hour] = "{0:yyyy.MM.dd - HH:mm}";            // 2025.05.22 - 15:30
-            DateTimes[DateTimeFormat.DMMMYYYY_12Hour] = "{0:dd MMMM yyyy - hh:mm tt}";  // 22 May 2025 - 03:30 PM
-            DateTimes[DateTimeFormat.MDY_12Hour] = "{0:MM.dd.yyyy - hh:mm tt}";         // 05.22.2025 - 03:30 PM
-        }
     }
 
     internal static class Translation
     {
+        private static readonly Dictionary<DateTimeFormat, string> DateFormats = new Dictionary<DateTimeFormat, string>
+        {
+            [DateTimeFormat.DMMMYYYY_24Hour] = "dd MMMM yyyy - HH:mm",
+            [DateTimeFormat.DMY_24Hour] = "dd.MM.yyyy - HH:mm",
+            [DateTimeFormat.YMD_24Hour] = "yyyy.MM.dd - HH:mm",
+            [DateTimeFormat.DMMMYYYY_12Hour] = "dd MMMM yyyy - hh:mm tt",
+            [DateTimeFormat.MDY_12Hour] = "MM.dd.yyyy - hh:mm tt",
+        };
+
     	private static readonly HashSet<string> LoggedMissingKeys = new HashSet<string>();
 
         private static void LogMissingKey(string source)
@@ -106,9 +96,8 @@ namespace SubnauticaAutosave
             ModPlugin.Instance.LogMessage($"culture == {culture}.");
 #endif
 
-            string customFormat = DateTimeFormatLibrary.DateTimes[ModPlugin.options.CustomDateTimeFormat];
-            object[] args = new object[] { dateTime };
-            string formattedDate = string.Format(culture, customFormat, args);
+            string customFormat = DateFormats[ModPlugin.options.CustomDateTimeFormat];
+            string formattedDate = dateTime.ToString(customFormat, culture);
 
 #if DEBUG
             ModPlugin.Instance.LogMessage($"GetCustomDateFormat == {formattedDate}.");

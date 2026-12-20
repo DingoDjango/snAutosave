@@ -26,7 +26,7 @@ namespace SubnauticaAutosave
 
 		private void Update()
 		{
-			if (!ModOptions.hasPendingQuicksaveKey && Input.GetKeyDown(options.QuicksaveKey))
+			if (!ModOptions.HasPendingQuicksaveKey && Input.GetKeyDown(options.QuicksaveKey))
             {
                 if ((SaveLoadManager.main?.isSaving ?? true) || FPSInputModule.current?.lastGroup != null)
                 {
@@ -48,21 +48,6 @@ namespace SubnauticaAutosave
 		        Player.main?.GetComponent<AutosaveController>()?.TryExecuteAutosave();
 		    }
 #endif
-        }
-
-        public override void LogMessage(string message)
-        {
-            Debug.Log($"{modName} :: {message}");
-        }
-
-        public override void LogWarning(string warning)
-        {
-            Debug.LogWarning($"{modName} :: {warning}");
-        }
-
-        public override void LogError(string error)
-        {
-            Debug.LogError($"{modName} :: {error}");
         }
     }
 }

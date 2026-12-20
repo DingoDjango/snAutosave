@@ -179,7 +179,7 @@ namespace SubnauticaAutosave
 			{
 				string slotNamePrefix = string.Empty;
 
-				if (lb.saveGame.Contains("auto"))
+				if (lb.saveGame.Contains(AutosaveControllerBase.AutosaveSlotMarker))
 				{
 					slotNamePrefix = "[Auto] ";
 				}

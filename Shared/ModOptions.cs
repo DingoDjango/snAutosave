@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using Nautilus.Extensions;
 using Nautilus.Json;
 using Nautilus.Options;
@@ -19,12 +20,12 @@ namespace SubnauticaAutosave
 #if BELOWZERO
         private static GameObject quicksaveKeyObject;
         private static KeyCode pendingQuicksaveKey;
-        internal static bool hasPendingQuicksaveKey;
+        internal static bool HasPendingQuicksaveKey;
 #endif
 
         /* General settings */
         [Toggle(null, LabelLanguageId = "HardcoreMode", TooltipLanguageId = "Tooltip_HardcoreMode")]
-        [OnChange(nameof(OnHardcoreModeChanged))]
+        [OnChange(nameof(OnVisibilityToggleChanged))]
         public bool HardcoreMode = false;
 
         // Only shown when Hardcore Mode is disabled.
@@ -52,7 +53,7 @@ namespace SubnauticaAutosave
 
         /* Other settings */
         [Toggle(null, LabelLanguageId = "ShowSaveMessages", TooltipLanguageId = "Tooltip_ShowSaveMessages")]
-        [OnChange(nameof(OnShowSaveMessagesChanged))]
+        [OnChange(nameof(OnVisibilityToggleChanged))]
         public bool ShowSaveMessages = true;
 
         // Only shown when ShowSaveMessages is enabled.
@@ -70,7 +71,7 @@ namespace SubnauticaAutosave
         public bool ShowSaveNames = true;
 
         [Toggle(null, LabelLanguageId = "UseCustomDateFormat", TooltipLanguageId = "Tooltip_UseCustomDateFormat")]
-        [OnChange(nameof(OnUseCustomDateFormatChanged))]
+        [OnChange(nameof(OnVisibilityToggleChanged))]
         public bool UseCustomDateFormat = false;
 
         // Only shown when custom date format is enabled.
@@ -93,7 +94,7 @@ namespace SubnauticaAutosave
         public KeyCode QuicksaveKey = KeyCode.F9;
 #endif
 
-        private void OnHardcoreModeChanged(object sender, ToggleChangedEventArgs e)
+        private void OnVisibilityToggleChanged(object sender, ToggleChangedEventArgs e)
         {
             ApplyVisibility();
         }
@@ -107,11 +108,6 @@ namespace SubnauticaAutosave
         private void OnMinutesBetweenAutosavesChanged(object sender, SliderChangedEventArgs e)
         {
             OnTimingChanged();
-        }
-
-        private void OnUseCustomDateFormatChanged(object sender, ToggleChangedEventArgs e)
-        {
-            ApplyVisibility();
         }
 
         private void OnMaxSaveFilesOptionCreated(GameObjectCreatedEventArgs e)
@@ -155,15 +151,15 @@ namespace SubnauticaAutosave
         private void OnQuicksaveKeyChanged(object sender, KeybindChangedEventArgs e)
         {
             pendingQuicksaveKey = e.Value;
-            hasPendingQuicksaveKey = true;
+            HasPendingQuicksaveKey = true;
             ModPlugin.Instance.StartCoroutine(UpdateQuicksaveKeyDisplay());
         }
 
-        private System.Collections.IEnumerator UpdateQuicksaveKeyDisplay()
+        private IEnumerator UpdateQuicksaveKeyDisplay()
         {
             yield return null; // Wait one frame for binding to update
-            if (!hasPendingQuicksaveKey) yield break;
-            hasPendingQuicksaveKey = false;
+            if (!HasPendingQuicksaveKey) yield break;
+            HasPendingQuicksaveKey = false;
             if (quicksaveKeyObject == null) yield break;
             uGUI_Binding binding = quicksaveKeyObject.GetComponentInChildren<uGUI_Binding>();
             if (binding == null) yield break;
@@ -173,11 +169,6 @@ namespace SubnauticaAutosave
             binding.currentText.text = displayText;
         }
 #endif
-
-        private void OnShowSaveMessagesChanged(object sender, ToggleChangedEventArgs e)
-        {
-            ApplyVisibility();
-        }
 
         private void ApplyVisibility()
         {
