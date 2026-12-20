@@ -99,6 +99,8 @@ namespace SubnauticaAutosave
             this.isSaving = true;
             int candidateSlot = -1;
 
+            // Covers the pre-save window (GC, screenshot, menu close) + deep-storage IO, which vanilla Id.Save does not.
+            FreezeTime.Begin(FreezeTime.Id.None);
             try
             {
                 LastSaveResult = null;
@@ -115,6 +117,7 @@ namespace SubnauticaAutosave
             }
             finally
             {
+                FreezeTime.End(FreezeTime.Id.None);
                 this.RotatingSaveSlot = null;
                 this.isSaving = false;
             }
