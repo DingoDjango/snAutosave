@@ -28,7 +28,7 @@ namespace SubnauticaAutosave
 		{
 			if (!ModOptions.HasPendingQuicksaveKey && Input.GetKeyDown(options.QuicksaveKey))
             {
-                if ((SaveLoadManager.main?.isSaving ?? true) || FPSInputModule.current?.lastGroup != null)
+                if (!AutosaveControllerBase.CanQuickSaveNow())
                 {
 #if DEBUG
                     LogMessage("Quicksave skipped: save in progress, save unavailable, or UI input group active");

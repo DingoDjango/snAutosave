@@ -306,6 +306,22 @@ namespace SubnauticaAutosave
             return currentSlot.Split('_')[0];
         }
 
+        // Quicksave hotkey gate: vanilla save checks plus UI input groups (vanilla GetAllowSaving does not check those).
+        internal static bool CanQuickSaveNow()
+        {
+            if (GetAllowSavingMethod == null || IngameMenu.main == null)
+            {
+                return false;
+            }
+
+            if (!(bool)GetAllowSavingMethod.Invoke(IngameMenu.main, null))
+            {
+                return false;
+            }
+
+            return FPSInputModule.current?.lastGroup == null;
+        }
+
         // Vanilla-style modal (mirrors IngameMenu.ReportSaveError)
         internal void ShowAutosaveWarningError()
         {
