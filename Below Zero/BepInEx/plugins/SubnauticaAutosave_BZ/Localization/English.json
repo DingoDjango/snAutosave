@@ -34,6 +34,5 @@
   "Tooltip_QuicksaveKey": "Manually trigger regular save.\nSame functionality as saving through ingame menu.",
   "AutosaveErrorReport": "Please report this issue to the mod author, including log.",
   "AutosaveWarning": "Preparing to autosave in {0} seconds.",
-  "AutosaveEnding": "Next autosave in {0} minutes.",
-  "AutosaveInProgress": "Autosave in progress. Cannot autosave again right now."
+  "AutosaveEnding": "Next autosave in {0} minutes."
 }
