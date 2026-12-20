@@ -142,11 +142,17 @@ namespace SubnauticaAutosave
             }
         }
 
-        private void OnAutosaveWarningConfirmed(bool confirmed)
+        // The OK button fires no delegate; watch the panel and clear the block on close.
+        private IEnumerator WatchConfirmationClosed()
         {
-            FreezeTime.End(FreezeTime.Id.IngameMenu);
+            while (uGUI.main != null && uGUI.main.confirmation != null && uGUI.main.confirmation.isActiveAndEnabled)
+            {
+                yield return null;
+            }
+
             awaitingConfirmation = false;
-            ModPlugin.Instance.LogWarning($"Autosave error report acknowledged (confirmed: {confirmed}).");
+            FreezeTime.End(FreezeTime.Id.IngameMenu);
+            ModPlugin.Instance.LogWarning("Autosave error report acknowledged.");
         }
 
         private static int GetAutosaveSlotNumberFromDir(string directoryName)
@@ -332,7 +338,9 @@ namespace SubnauticaAutosave
 
             awaitingConfirmation = true;
             FreezeTime.Begin(FreezeTime.Id.IngameMenu);
-            uGUI.main.confirmation.Show("AutosaveErrorReport".Translate(), new uGUI_SceneConfirmation.ConfirmationFinishedDelegate(this.OnAutosaveWarningConfirmed), null);
+            // No callback => single OK button; vanilla shows Yes/No when a delegate is present.
+            uGUI.main.confirmation.Show("AutosaveErrorReport".Translate(), null, null);
+            CoroutineHost.StartCoroutine(this.WatchConfirmationClosed());
 
 #if DEBUG
             ModPlugin.Instance.LogWarning("Autosave error report popup shown.");
