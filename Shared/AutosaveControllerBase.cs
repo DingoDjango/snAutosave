@@ -92,6 +92,7 @@ namespace SubnauticaAutosave
                     ? "Autosave cannot start: IngameMenu.SaveGameAsync was not found."
                     : "Autosave cannot switch slots: snapshot routing is unavailable.");
                 this.ShowAutosaveWarningError();
+                this.DelayAutosave(FailureRetryDelaySeconds);
                 yield break;
             }
 
