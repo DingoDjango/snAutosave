@@ -10,7 +10,7 @@ namespace SubnauticaAutosave
 	{
 		public const string modGUID = "Dingo.SNBZ.SubnauticaAutosave";
 		public const string modName = "Autosave BZ";
-		public const string modVersion = "3.1.8.3031";
+		public const string modVersion = "3.3.8.3031";
 
 		private void Awake()
         {

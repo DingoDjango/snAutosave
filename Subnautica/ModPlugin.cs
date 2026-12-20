@@ -11,7 +11,7 @@ namespace SubnauticaAutosave
     {
         public const string modGUID = "Dingo.SN.SubnauticaAutosave";
         public const string modName = "Autosave";
-        public const string modVersion = "3.2.8.3031";
+        public const string modVersion = "3.3.8.3031";
 
         private Keybinds keyBinds;
 
