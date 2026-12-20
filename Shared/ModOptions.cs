@@ -210,7 +210,7 @@ namespace SubnauticaAutosave
             ModPlugin.Instance.LogMessage("Settings changed, trying to reschedule autosave.");
 #endif
 
-            Player.main?.GetComponent<AutosaveController>()?.ScheduleAutosave(settingsChanged: true, showMessage: false);
+            Player.main?.GetComponent<AutosaveController>()?.ScheduleAutosave(showMessage: false);
         }
     }
 }

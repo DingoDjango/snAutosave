@@ -67,7 +67,7 @@ namespace SubnauticaAutosave
 
 		private static bool Patch_ManualSaveGame_Prefix(IngameMenu __instance)
 		{
-			return !AutosaveControllerBase.SaveInProgress &&
+			return !SnapshotTransaction.SaveInProgress &&
 				!__instance.isQuitting &&
 				!(GetController()?.IsAutosaving ?? false);
 		}
@@ -82,32 +82,32 @@ namespace SubnauticaAutosave
 
 		private static void Patch_SaveGameAsync_Postfix(ref IEnumerator __result)
 		{
-			__result = AutosaveControllerBase.RouteSave(__result);
+			__result = SnapshotTransaction.RouteSave(__result);
 		}
 
 		private static void Patch_QuitGameAsync_Postfix(ref IEnumerator __result)
 		{
-			__result = AutosaveControllerBase.WaitForSaveBeforeQuit(__result);
+			__result = SnapshotTransaction.WaitForSaveBeforeQuit(__result);
 		}
 
 		private static bool Patch_SaveToDeepStorageAsync_Prefix(SaveLoadManager __instance, ref CoroutineTask<SaveLoadManager.SaveResult> __result)
 		{
-			__result = AutosaveControllerBase.TryCommitSnapshot(__instance);
+			__result = SnapshotTransaction.TryCommitSnapshot(__instance);
 			return __result == null;
 		}
 
 		private static bool Patch_ReportSaveError_Prefix(SaveLoadManager.SaveResult saveResult, ref bool __result)
 		{
 			// Send save result to controller (vanilla doesn't store)
-			AutosaveControllerBase.lastSaveResult = saveResult;
-			
+			AutosaveControllerBase.LastSaveResult = saveResult;
+
 			if (saveResult.success) return true;
 
 			AutosaveController controller = GetController();
-
-			if (!(controller?.IsAutosaving ?? false))
+			bool isAutosaving = controller?.IsAutosaving ?? false;
+			if (!SnapshotTransaction.ErrorLogged)
 			{
-				ModPlugin.Instance.LogError($"Save failed ({saveResult.error}): {saveResult.errorMessage}");
+				ModPlugin.Instance.LogError($"{(isAutosaving ? "Autosave" : "Save")} failed ({saveResult.error}): {saveResult.errorMessage}");
 			}
 
 			if (controller?.RotatingSaveSlot == null) return true;
@@ -120,10 +120,10 @@ namespace SubnauticaAutosave
 
 		private static bool Patch_GetContainerNamesAsync_Prefix(UserStoragePC __instance, ref UserStorageUtils.QueryOperation __result)
 		{
-			if (AutosaveControllerBase.SaveInProgress) return true;
+			if (SnapshotTransaction.SaveInProgress) return true;
 			try
 			{
-				AutosaveControllerBase.RecoverSlots(__instance);
+				SnapshotTransaction.RecoverSlots(__instance);
 				return true;
 			}
 			catch (Exception ex)
@@ -137,16 +137,16 @@ namespace SubnauticaAutosave
 
 		private static void Patch_LoadSlotsAsync_Prefix(List<string> containerNames)
 		{
-			containerNames?.Remove(AutosaveControllerBase.TemporaryStagingFolder);
+			containerNames?.Remove(SnapshotTransaction.TemporaryStagingFolder);
 		}
 
 		private static bool Patch_CreateSlotAsync_Prefix(ref CoroutineTask<SaveLoadManager.CreateResult> __result)
 		{
-			if (AutosaveControllerBase.SaveInProgress) return true;
+			if (SnapshotTransaction.SaveInProgress) return true;
 			
 			try
 			{
-				AutosaveControllerBase.RecoverSlots(PlatformUtils.main.GetUserStorage());
+				SnapshotTransaction.RecoverSlots(PlatformUtils.main.GetUserStorage());
 				return true;
 			}
 			catch (Exception ex)
@@ -249,8 +249,8 @@ namespace SubnauticaAutosave
 				harmony.Patch(original: AccessTools.Method(typeof(MainMenuLoadPanel), "UpdateLoadButtonState", new Type[] { typeof(MainMenuLoadButton) }),
 					postfix: new HarmonyMethod(typeof(HarmonyPatches), nameof(Patch_UpdateLoadButtonState_Postfix)));
 
-				AutosaveControllerBase.SnapshotRoutingReady = AutosaveControllerBase.AreReflectionMembersReady;
-				if (!AutosaveControllerBase.SnapshotRoutingReady)
+				SnapshotTransaction.SnapshotRoutingReady = SnapshotTransaction.AreReflectionMembersReady;
+				if (!SnapshotTransaction.SnapshotRoutingReady)
 				{
 					ModPlugin.Instance.LogError("Snapshot routing disabled: required game reflection member was not found.");
 				}

@@ -76,6 +76,9 @@
     <Compile Include="..\Shared\AutosaveControllerBase.cs">
       <Link>AutosaveControllerBase.cs</Link>
     </Compile>
+    <Compile Include="..\Shared\SnapshotTransaction.cs">
+      <Link>SnapshotTransaction.cs</Link>
+    </Compile>
     <Compile Include="..\Shared\HarmonyPatches.cs">
       <Link>HarmonyPatches.cs</Link>
     </Compile>
