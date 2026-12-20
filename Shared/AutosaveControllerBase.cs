@@ -104,7 +104,9 @@ namespace SubnauticaAutosave
                 ModPlugin.Instance.LogError(SaveGameAsyncMethod == null
                     ? "Autosave cannot start: IngameMenu.SaveGameAsync was not found."
                     : "Autosave cannot switch slots: snapshot routing is unavailable.");
-                this.ShowAutosaveWarningError();
+                this.ShowAutosaveWarningError(SaveGameAsyncMethod == null
+                    ? "IngameMenu.SaveGameAsync was not found."
+                    : "Snapshot routing unavailable.");
                 this.DelayAutosave(FailureRetryDelaySeconds);
                 yield break;
             }
@@ -346,7 +348,7 @@ namespace SubnauticaAutosave
         }
 
         // Vanilla-style modal (mirrors IngameMenu.ReportSaveError)
-        internal void ShowAutosaveWarningError()
+        internal void ShowAutosaveWarningError(string detail = null)
         {
             if (awaitingConfirmation)
             {
@@ -355,8 +357,14 @@ namespace SubnauticaAutosave
 
             awaitingConfirmation = true;
             FreezeTime.Begin(FreezeTime.Id.IngameMenu);
+            string message = "AutosaveErrorReport".Translate();
+            if (!string.IsNullOrEmpty(detail))
+            {
+                message += "\n\n" + detail;
+            }
+
             // No callback => single OK button; vanilla shows Yes/No when a delegate is present.
-            uGUI.main.confirmation.Show("AutosaveErrorReport".Translate(), null, null);
+            uGUI.main.confirmation.Show(message, null, null);
             CoroutineHost.StartCoroutine(this.WatchConfirmationClosed());
 
 #if DEBUG

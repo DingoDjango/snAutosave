@@ -113,7 +113,11 @@ namespace SubnauticaAutosave
 			if (controller?.RotatingSaveSlot == null) return true;
 
 			// Vanilla's Retry button calls manual SaveGame, which would target main.
-			controller.ShowAutosaveWarningError();
+			string detail = string.IsNullOrEmpty(saveResult.errorMessage)
+				? saveResult.error.ToString()
+				: $"{saveResult.error}: {saveResult.errorMessage}";
+			if (detail.Length > 160) detail = detail.Substring(0, 160) + "…";
+			controller.ShowAutosaveWarningError(detail);
 			__result = true;
 			return false;
 		}
