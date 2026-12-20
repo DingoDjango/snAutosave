@@ -286,10 +286,8 @@ namespace SubnauticaAutosave
             ModPlugin.Instance.LogMessage($"AutosaveController.Awake() - Initial save trigger set to {this.nextSaveTriggerTime}");
 #endif
 
-            if (!ModPlugin.options.HardcoreMode)
-            {
-                this.latestAutosaveSlot = GetLatestAutosaveForSlot(SaveLoadManager.main.GetCurrentSlot());
-            }
+            // Keep the rotation valid even when Hardcore Mode is on, so toggling it back off resumes correctly.
+            this.latestAutosaveSlot = GetLatestAutosaveForSlot(SaveLoadManager.main.GetCurrentSlot());
 
 #if DEBUG
             ModPlugin.Instance.LogMessage($"AutosaveController.Awake() - Latest autosave for {SaveLoadManager.main.GetCurrentSlot()} set to {this.latestAutosaveSlot}");
