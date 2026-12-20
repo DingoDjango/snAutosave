@@ -274,7 +274,8 @@ namespace SubnauticaAutosave
             int priorWarningSeconds = ModPlugin.options.AutosaveWarningTime;
             if (ModPlugin.options.ShowSaveMessages && !this.warningTriggered && Time.time >= this.nextSaveTriggerTime - priorWarningSeconds)
             {
-                ErrorMessage.AddWarning("AutosaveWarning".FormatTranslate(priorWarningSeconds));
+                int secondsRemaining = Mathf.Max(0, Mathf.CeilToInt(this.nextSaveTriggerTime - Time.time));
+                ErrorMessage.AddWarning("AutosaveWarning".FormatTranslate(secondsRemaining));
                 this.warningTriggered = true;
             }
             else if (!this.isSaving && Time.time >= this.nextSaveTriggerTime && !this.TryExecuteAutosave())
