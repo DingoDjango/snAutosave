@@ -5,7 +5,7 @@
     <OutputType>Library</OutputType>
     <RootNamespace>SubnauticaAutosave_Compatibility</RootNamespace>
     <AssemblyName>SubnauticaAutosave_Comp_CyclopsDocking</AssemblyName>
-    <Version>1.1.8.3031</Version>
+    <Version>1.2.8.3031</Version>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DebugType>embedded</DebugType>
@@ -20,6 +20,9 @@
     <GenerateSerializationAssemblies>Off</GenerateSerializationAssemblies>
     <LangVersion>7.1</LangVersion>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
+  </ItemGroup>
   <ItemGroup>
     <Reference Include="0Harmony">
       <HintPath>C:\Program Files (x86)\Steam\steamapps\common\Subnautica\BepInEx\core\0Harmony.dll</HintPath>

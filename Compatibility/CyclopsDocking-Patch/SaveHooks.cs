@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Reflection;
 using CyclopsDockingMod.Fixers;
 using HarmonyLib;
@@ -9,8 +10,12 @@ namespace SubnauticaAutosave_Compatibility
     // SaveGameAsync (private iterator) so they fire on snAutosave's reflection path too.
     internal static class SaveHooks
     {
+        private const string NautilusHarmonyId = "com.snmodding.nautilus";
+        private const string AutosaveHarmonyPatchId = "Dingo.Harmony.SubnauticaAutosave";
+
         private static MethodInfo _saveRoutes;
         private static FieldInfo _enableAutopilotFeature;
+        private static bool _lastSaveSucceeded;
 
         private static void SaveCyclopsData()
         {
@@ -28,9 +33,20 @@ namespace SubnauticaAutosave_Compatibility
             }
         }
 
-        private static void SaveGameAsync_Postfix()
+        private static void ReportSaveError_Prefix(SaveLoadManager.SaveResult saveResult)
         {
-            SaveCyclopsData();
+            _lastSaveSucceeded = saveResult.success;
+        }
+
+        // Runs after Nautilus and after deep-storage commit/swap, before snAutosave restores currentSlot.
+        private static IEnumerator SaveGameAsync_Postfix(IEnumerator enumerator)
+        {
+            _lastSaveSucceeded = false;
+            yield return enumerator;
+            if (_lastSaveSucceeded)
+            {
+                SaveCyclopsData();
+            }
         }
 
         internal static void Initialize()
@@ -87,14 +103,26 @@ namespace SubnauticaAutosave_Compatibility
         internal static void ApplyPatches(Harmony harmony)
         {
             MethodInfo saveGameAsync = AccessTools.Method(typeof(IngameMenu), "SaveGameAsync");
+            MethodInfo reportSaveError = AccessTools.Method(typeof(IngameMenu), "ReportSaveError");
 
             try
             {
-                harmony.Patch(original: saveGameAsync, postfix: new HarmonyMethod(typeof(SaveHooks), nameof(SaveGameAsync_Postfix)));
+                HarmonyMethod saveGameAsyncPostfix = new HarmonyMethod(typeof(SaveHooks), nameof(SaveGameAsync_Postfix))
+                {
+                    after = new[] { NautilusHarmonyId },
+                    before = new[] { AutosaveHarmonyPatchId }
+                };
+                HarmonyMethod reportSaveErrorPrefix = new HarmonyMethod(typeof(SaveHooks), nameof(ReportSaveError_Prefix))
+                {
+                    before = new[] { AutosaveHarmonyPatchId }
+                };
+
+                harmony.Patch(original: reportSaveError, prefix: reportSaveErrorPrefix);
+                harmony.Patch(original: saveGameAsync, postfix: saveGameAsyncPostfix);
             }
             catch (Exception ex)
             {
-                ModPlugin.LogError($"Patch IngameMenu.SaveGameAsync failed: {ex}");
+                ModPlugin.LogError($"Patch IngameMenu save hooks failed: {ex}");
             }
         }
     }
