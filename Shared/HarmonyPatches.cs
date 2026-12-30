@@ -80,14 +80,15 @@ namespace SubnauticaAutosave
 			}
 		}
 
-		private static void Patch_SaveGameAsync_Postfix(ref IEnumerator __result)
+		// Passthrough return required so Harmony runs this after Nautilus's IEnumerator postfix.
+		private static IEnumerator Patch_SaveGameAsync_Postfix(IEnumerator enumerator)
 		{
-			__result = SnapshotTransaction.RouteSave(__result);
+			return SnapshotTransaction.RouteSave(enumerator);
 		}
 
-		private static void Patch_QuitGameAsync_Postfix(ref IEnumerator __result)
+		private static IEnumerator Patch_QuitGameAsync_Postfix(IEnumerator enumerator)
 		{
-			__result = SnapshotTransaction.WaitForSaveBeforeQuit(__result);
+			return SnapshotTransaction.WaitForSaveBeforeQuit(enumerator);
 		}
 
 		private static bool Patch_SaveToDeepStorageAsync_Prefix(SaveLoadManager __instance, ref CoroutineTask<SaveLoadManager.SaveResult> __result)
@@ -222,12 +223,14 @@ namespace SubnauticaAutosave
 				// Save routing and full-snapshot commit
 				HarmonyMethod routeSave = new HarmonyMethod(typeof(HarmonyPatches), nameof(Patch_SaveGameAsync_Postfix))
 				{
-					after = new[] { "com.snmodding.nautilus" }
+					after = new[] { "com.snmodding.nautilus" },
+					priority = Priority.Last
 				};
 				harmony.Patch(original: AccessTools.Method(typeof(IngameMenu), "SaveGameAsync"), postfix: routeSave);
 				HarmonyMethod waitForSave = new HarmonyMethod(typeof(HarmonyPatches), nameof(Patch_QuitGameAsync_Postfix))
 				{
-					after = new[] { "com.snmodding.nautilus" }
+					after = new[] { "com.snmodding.nautilus" },
+					priority = Priority.Last
 				};
 				harmony.Patch(original: AccessTools.Method(typeof(IngameMenu), nameof(IngameMenu.QuitGameAsync)), postfix: waitForSave);
 				harmony.Patch(original: AccessTools.Method(typeof(SaveLoadManager), nameof(SaveLoadManager.SaveToDeepStorageAsync), Type.EmptyTypes),
