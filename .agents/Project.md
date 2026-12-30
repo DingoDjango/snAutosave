@@ -14,7 +14,7 @@
 - Subnautica source: `%userprofile%\Documents\GitHub\Subnautica\SN_Source\Subnautica_Assembly\Assembly-CSharp`
 - Subnautica game: `C:\Program Files (x86)\Steam\steamapps\common\Subnautica`
 - BZ Source: `%userprofile%\Documents\GitHub\Subnautica\SN_Source\SubnauticaBZ_Assembly\Assembly-CSharp`
-- BZ game: `C:\Games\Below Zero`
+- BZ game: `C:\Program Files (x86)\Steam\steamapps\common\SubnauticaZero`
 
 # Libraries
 - Nautilus source: `%userprofile%\Documents\GitHub\Subnautica\Nautilus*`
